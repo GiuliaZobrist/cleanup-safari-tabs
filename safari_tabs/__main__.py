@@ -4,9 +4,9 @@ import sys
 from datetime import date
 from pathlib import Path
 
-import anthropic
 from dotenv import load_dotenv
 
+from safari_tabs.auth import connect_to_claude
 from safari_tabs.categorizer import TabCategorizer
 from safari_tabs.extractor import get_safari_tabs
 from safari_tabs.sanitizer import sanitize_tabs
@@ -25,7 +25,9 @@ def main() -> None:
     vault_env = os.environ.get("SAFARI_TABS_VAULT")
     VAULT_PATH = Path(vault_env) if vault_env else DEFAULT_VAULT_PATH
 
-    print("Extracting Safari tabs...")
+    client = connect_to_claude()
+
+    logger.info("Extracting Safari tabs...")
     try:
         tabs = get_safari_tabs(include_icloud=not args.no_icloud)
     except (RuntimeError, ValueError) as e:
@@ -47,20 +49,8 @@ def main() -> None:
     if validated_names:
         print(f"Stable tags (will be preserved): {', '.join(validated_names)}")
 
-    print("Categorizing with Claude...")
-    try:
-        client = anthropic.Anthropic()
-        clusters, usage = TabCategorizer(client, validated_tags=validated_names).categorize(tabs)
-    except (anthropic.CredentialsError, anthropic.AuthenticationError):
-        print(
-            "Error: Invalid or missing Anthropic API key.\n"
-            "Set ANTHROPIC_API_KEY in a .env file or as an environment variable.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-    except anthropic.APIStatusError as e:
-        print(f"Error: Claude API returned status {e.status_code}: {e.message}", file=sys.stderr)
-        sys.exit(1)
+    logger.info("Categorizing with Claude...")
+    clusters, usage = TabCategorizer(client, validated_tags=validated_names).categorize(tabs)
 
     tag_summary = ", ".join(
         f"{name} ({len(t)})" for name, t in clusters.items()

@@ -25,15 +25,17 @@ Each run builds a graph in Obsidian — colored clusters are topic tags, larger 
 
 ## Getting started
 
-**Prerequisites:** macOS, Python 3.11+, Poetry, Safari open with tabs, an Anthropic API key
+**Prerequisites:** macOS, Python 3.11+, Poetry, Safari open with tabs, a Claude Console account and the [`ant` CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)
 
 ```bash
 # Install
 poetry install
 
-# Configure
+# Sign in to Anthropic (opens your browser; repeat when the sign-in expires)
+ant auth login
+
+# Optional settings
 cp .env.example .env
-# edit .env — set ANTHROPIC_API_KEY
 
 # Run
 poetry run safari-tabs
@@ -53,7 +55,7 @@ SAFARI_TABS_VAULT=/path/to/your/vault poetry run safari-tabs
 
 **Common issues:**
 - `Safari is not running`: open Safari with at least one tab before running
-- `Invalid API key`: check that `ANTHROPIC_API_KEY` is set in `.env` or your shell environment
+- `No valid Anthropic credentials`: run `ant auth login` again (sign-ins expire), or set `ANTHROPIC_API_KEY` in your shell environment
 
 ## How it's built
 
