@@ -7,7 +7,7 @@ from pathlib import Path
 import anthropic
 from dotenv import load_dotenv
 
-from safari_tabs.categorizer import categorize_tabs
+from safari_tabs.categorizer import TabCategorizer
 from safari_tabs.extractor import get_safari_tabs
 from safari_tabs.sanitizer import sanitize_tabs
 from safari_tabs.vault_writer import get_validated_tag_names, write_vault
@@ -50,8 +50,8 @@ def main() -> None:
     print("Categorizing with Claude...")
     try:
         client = anthropic.Anthropic()
-        clusters, usage = categorize_tabs(tabs, client, validated_tags=validated_names or None)
-    except anthropic.AuthenticationError:
+        clusters, usage = TabCategorizer(client, validated_tags=validated_names).categorize(tabs)
+    except (anthropic.CredentialsError, anthropic.AuthenticationError):
         print(
             "Error: Invalid or missing Anthropic API key.\n"
             "Set ANTHROPIC_API_KEY in a .env file or as an environment variable.",
