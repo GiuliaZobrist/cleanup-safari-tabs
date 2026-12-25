@@ -106,11 +106,15 @@ def get_safari_tabs(include_icloud: bool = True) -> list[dict]:
             continue
         seen_urls.add(url)
 
-        if not title or title in ("", "Loading…", "Untitled"):
-            try:
-                title = urlparse(url).hostname or url
-            except ValueError:
-                title = url
+        try:
+            hostname = urlparse(url).hostname
+        except ValueError:
+            # Can't be checked for secrets, so it must not be saved. Don't print the URL either.
+            print(f"Warning: skipped a tab with a malformed URL: {title or 'untitled'}", file=sys.stderr)
+            continue
+
+        if title in ("", "Loading…", "Untitled"):
+            title = hostname or url
 
         tabs.append({"title": title, "url": url})
         per_source[raw["source"]] = per_source.get(raw["source"], 0) + 1

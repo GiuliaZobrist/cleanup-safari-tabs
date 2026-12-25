@@ -62,17 +62,10 @@ def sanitize_url(url: str) -> SanitizeResult:
     # ------------------------------------------------------------------
     # 1. Embedded credentials in the netloc  (user:pass@host)
     # ------------------------------------------------------------------
-    try:
-        has_credentials = bool(parsed.username or parsed.password)
-    except ValueError:
-        has_credentials = False  # malformed netloc (e.g. bad port) — leave as-is
-
-    if has_credentials:
+    if parsed.username or parsed.password:
         result.reasons.append("embedded credentials (user:password@host)")
-        # Rebuild netloc without the userinfo part
-        host = parsed.hostname or ""
-        if parsed.port:
-            host = f"{host}:{parsed.port}"
+        # Keep only what follows the userinfo part (works even if the port is invalid)
+        host = parsed.netloc.rpartition("@")[2]
         parsed = parsed._replace(netloc=host)
         changed = True
 
