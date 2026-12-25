@@ -1,7 +1,10 @@
+import logging
 import re
 import shutil
 from datetime import datetime
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 STABLE = "Stable"  # top-level folder for validated tags
 
@@ -272,7 +275,7 @@ def deduplicate_stable(vault_path: Path, session_rel: str) -> int:
                     existing_urls.add(url)
 
             shutil.rmtree(loser)
-            print(f"  Merged Stable/{loser.name} → Stable/{winner.name}")
+            logger.info(f"  Merged Stable/{loser.name} → Stable/{winner.name}")
             removed += 1
 
         # Rewrite winner's tag index to reflect merged notes
@@ -533,25 +536,25 @@ def write_vault(
 
     backfilled = backfill_stable_tags(vault_path)
     if backfilled:
-        print(f"  Backfilled 'stable' tag into {backfilled} note(s) in Stable/")
+        logger.info(f"  Backfilled 'stable' tag into {backfilled} note(s) in Stable/")
 
     repaired = repair_stable_links(vault_path)
     if repaired:
-        print(f"  Repaired wikilinks in {repaired} note(s) in Stable/")
+        logger.info(f"  Repaired wikilinks in {repaired} note(s) in Stable/")
 
     merged = deduplicate_stable(vault_path, saved_date)
     if merged:
-        print(f"  Removed {merged} duplicate folder(s) from Stable/")
+        logger.info(f"  Removed {merged} duplicate folder(s) from Stable/")
 
     deduped_urls = deduplicate_urls_in_stable(vault_path, saved_date)
     if deduped_urls:
-        print(f"  Removed {deduped_urls} duplicate URL note(s) from Stable/")
+        logger.info(f"  Removed {deduped_urls} duplicate URL note(s) from Stable/")
 
     previously_validated = find_validated_tags(vault_path)
     if previously_validated:
-        print(f"Stable tags: {', '.join(previously_validated.keys())}")
+        logger.info(f"Stable tags: {', '.join(previously_validated.keys())}")
     else:
-        print("No stable tags found.")
+        logger.info("No stable tags found.")
 
     new_tags: dict[str, tuple[str, int]] = {}
     validated_used: dict[str, tuple[str, int, int]] = {}

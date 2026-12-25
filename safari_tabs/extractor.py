@@ -1,8 +1,10 @@
+import logging
 import sqlite3
 import subprocess
-import sys
 from pathlib import Path
 from urllib.parse import urlparse
+
+logger = logging.getLogger(__name__)
 
 CLOUD_TABS_DBS = [
     Path.home() / "Library" / "Containers" / "com.apple.Safari" / "Data" / "Library" / "Safari" / "CloudTabs.db",
@@ -90,7 +92,7 @@ def get_safari_tabs(include_icloud: bool = True) -> list[dict]:
         try:
             raw_tabs += get_icloud_tabs()
         except RuntimeError as e:
-            print(f"Warning: {e}\nContinuing with local tabs only.", file=sys.stderr)
+            logger.warning(f"Warning: {e}\nContinuing with local tabs only.")
 
     tabs = []
     seen_urls: set[str] = set()
@@ -110,7 +112,7 @@ def get_safari_tabs(include_icloud: bool = True) -> list[dict]:
             hostname = urlparse(url).hostname
         except ValueError:
             # Can't be checked for secrets, so it must not be saved. Don't print the URL either.
-            print(f"Warning: skipped a tab with a malformed URL: {title or 'untitled'}", file=sys.stderr)
+            logger.warning(f"Warning: skipped a tab with a malformed URL: {title or 'untitled'}")
             continue
 
         if title in ("", "Loading…", "Untitled"):
@@ -120,7 +122,7 @@ def get_safari_tabs(include_icloud: bool = True) -> list[dict]:
         per_source[raw["source"]] = per_source.get(raw["source"], 0) + 1
 
     for source, count in per_source.items():
-        print(f"  • {source}: {count} tab(s)")
+        logger.info(f"  • {source}: {count} tab(s)")
 
     if not tabs:
         raise ValueError("No tabs found. Make sure Safari is open with tabs.")

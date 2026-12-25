@@ -1,4 +1,5 @@
 import argparse
+import logging
 import os
 import sys
 from datetime import date
@@ -12,6 +13,8 @@ from safari_tabs.extractor import get_safari_tabs
 from safari_tabs.sanitizer import sanitize_tabs
 from safari_tabs.vault_writer import get_validated_tag_names, write_vault
 
+logger = logging.getLogger("safari_tabs")  # parent of every module's logger
+
 DEFAULT_VAULT_PATH = Path.home() / "Documents" / "safari-tabs-vault"
 
 
@@ -19,6 +22,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="safari-tabs")
     parser.add_argument("--no-icloud", action="store_true", help="skip tabs from other devices (iCloud Tabs)")
     args = parser.parse_args()
+
+    # Show our own progress messages, but only warnings from libraries.
+    logging.basicConfig(format="%(message)s")
+    logger.setLevel(logging.INFO)
 
     load_dotenv()
 
@@ -31,23 +38,23 @@ def main() -> None:
     try:
         tabs = get_safari_tabs(include_icloud=not args.no_icloud)
     except (RuntimeError, ValueError) as e:
-        print(f"Error: {e}", file=sys.stderr)
+        logger.error(f"Error: {e}")
         sys.exit(1)
 
-    print(f"Found {len(tabs)} tabs.")
+    logger.info(f"Found {len(tabs)} tabs.")
 
     tabs, flagged = sanitize_tabs(tabs)
     if flagged:
-        print(f"\nWARNING: {len(flagged)} tab(s) contained sensitive data in their URL — redacted before saving:")
+        logger.warning(f"\nWARNING: {len(flagged)} tab(s) contained sensitive data in their URL — redacted before saving:")
         for item in flagged:
-            print(f"  • {item['title']}")
+            logger.warning(f"  • {item['title']}")
             for reason in item["reasons"]:
-                print(f"      – {reason}")
-        print()
+                logger.warning(f"      – {reason}")
+        logger.info("")
 
     validated_names = get_validated_tag_names(VAULT_PATH)
     if validated_names:
-        print(f"Stable tags (will be preserved): {', '.join(validated_names)}")
+        logger.info(f"Stable tags (will be preserved): {', '.join(validated_names)}")
 
     logger.info("Categorizing with Claude...")
     clusters, usage = TabCategorizer(client, validated_tags=validated_names).categorize(tabs)
@@ -55,27 +62,27 @@ def main() -> None:
     tag_summary = ", ".join(
         f"{name} ({len(t)})" for name, t in clusters.items()
     )
-    print(f"Tags: {tag_summary}")
+    logger.info(f"Tags: {tag_summary}")
 
     saved_date = date.today().isoformat()
-    print(f"Writing vault to {VAULT_PATH}/{saved_date}/...")
+    logger.info(f"Writing vault to {VAULT_PATH}/{saved_date}/...")
     write_vault(clusters, VAULT_PATH, saved_date)
 
     total = sum(len(t) for t in clusters.values())
-    print(f"\nDone. Saved {total} tabs across {len(clusters)} tags.")
-    print(f"Vault: {VAULT_PATH}")
-    print(f"Open 'Safari Tabs.md' or the {saved_date}/ folder in Obsidian to browse.")
+    logger.info(f"\nDone. Saved {total} tabs across {len(clusters)} tags.")
+    logger.info(f"Vault: {VAULT_PATH}")
+    logger.info(f"Open 'Safari Tabs.md' or the {saved_date}/ folder in Obsidian to browse.")
 
     cache_read = getattr(usage, "cache_read_input_tokens", 0) or 0
     cache_write = getattr(usage, "cache_creation_input_tokens", 0) or 0
     billed_input = usage.input_tokens - cache_read
-    print(
+    logger.info(
         f"\nTokens: {usage.input_tokens} in ({cache_read} cached, {cache_write} written to cache)"
         f" / {usage.output_tokens} out"
         f" — billed input: {billed_input}"
     )
 
-    print("\nReminder: close or clear your Safari tabs now that they've been saved.")
+    logger.info("\nReminder: close or clear your Safari tabs now that they've been saved.")
 
 
 if __name__ == "__main__":

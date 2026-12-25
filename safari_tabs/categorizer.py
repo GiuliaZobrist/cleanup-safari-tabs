@@ -1,11 +1,14 @@
 """Group browser tabs into tags by asking Claude."""
 
 import json
+import logging
 import re
 from pathlib import Path
 from urllib.parse import urlparse
 
 import anthropic
+
+logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "system_prompt_categorizer.txt"
 
@@ -52,7 +55,7 @@ class TabCategorizer:
         try:
             tag_entries = self._parse_tag_entries(answer)
         except json.JSONDecodeError as exc:
-            print(f"[categorizer] JSON parse failed: {exc}\nRaw response:\n{answer[:500]}", flush=True)
+            logger.warning(f"JSON parse failed: {exc}\nRaw response:\n{answer[:500]}")
             return {UNPARSEABLE_TAG: self._label(tabs, UNPARSEABLE_TAG)}, response.usage
 
         return self._group_tabs(tabs, tag_entries), response.usage
