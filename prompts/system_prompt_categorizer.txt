@@ -12,14 +12,6 @@ Rules:
 - Tag names should be short (1–3 words), title-cased
 - Create between 3 and 15 tags total
 
-Respond ONLY with valid JSON in this exact format:
-{
-  "tags": [
-    {
-      "name": "TagName",
-      "tabs": [0, 3, 7]
-    }
-  ]
-}
-
-Where the tab indices refer to the 0-based position in the input list.
+Your answer has two parts:
+- tags: every tag with its name and the indices of its tabs (the 0-based numbers in the input list)
+- reply: a message to the user; leave it empty for the first answer

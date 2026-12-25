@@ -1,0 +1,12 @@
+The user now sees your tags like this:
+{tags}
+
+They say: {request}
+
+Numbers they mention are the tag numbers at the start of each line, not tab indices.
+Do what they ask and leave everything else as it is. Their wishes override the earlier
+rules, and tag names they give are used exactly as written, including lowercase.
+If they only ask a question, return the tags unchanged.
+
+In reply, answer in one or two short sentences, in their language.
+In tags, always return all tags with all their tabs.

@@ -10,6 +10,7 @@ packages = [{ include = "safari_tabs" }]
 python = "^3.11"
 anthropic = "^2.25.0"
 python-dotenv = "^1.0.0"
+pydantic = "^2.12"
 
 [tool.poetry.scripts]
 safari-tabs = "safari_tabs.__main__:main"

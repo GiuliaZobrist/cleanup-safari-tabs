@@ -1,30 +1,39 @@
 """Group browser tabs into tags by asking Claude."""
 
-import json
-import logging
-import re
 from pathlib import Path
 from urllib.parse import urlparse
 
 import anthropic
+from pydantic import BaseModel
 
-logger = logging.getLogger(__name__)
-
-SYSTEM_PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "system_prompt_categorizer.txt"
+PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+SYSTEM_PROMPT_PATH = PROMPTS_DIR / "system_prompt_categorizer.txt"
+REVISION_PROMPT_PATH = PROMPTS_DIR / "revision_prompt.txt"
 
 DEFAULT_MODEL = "claude-sonnet-4-6"
 MAX_RESPONSE_TOKENS = 8192
 
 UNASSIGNED_TAG = "Other"  # tabs Claude left out of its answer
-UNPARSEABLE_TAG = "Unsorted"  # every tab, when Claude's answer is not valid JSON
+
+
+class Tag(BaseModel):
+    name: str
+    tabs: list[int]  # positions in the list of tabs
+
+
+class Answer(BaseModel):
+    """What Claude sends back. The API makes it answer in exactly this shape."""
+
+    reply: str
+    tags: list[Tag]
 
 
 class TabCategorizer:
     """
-    Sorts tabs into tags with a single Claude call.
+    A conversation with Claude about how to tag your tabs.
 
-    The API client is passed in rather than created here, so the caller decides
-    how it is configured and tests can supply a fake one.
+    categorize() starts it, and each revise() continues it, so Claude
+    remembers the tabs and all earlier requests.
 
     validated_tags: names of existing tags that Claude should reuse exactly
                     when a tab fits one of them.
@@ -40,98 +49,77 @@ class TabCategorizer:
         self._validated_tags = validated_tags or []
         self._model = model
         self._system_prompt = SYSTEM_PROMPT_PATH.read_text(encoding="utf-8").strip()
+        self._revision_prompt = REVISION_PROMPT_PATH.read_text(encoding="utf-8").strip()
+
+        self._tabs: list[dict] = []
+        self._tags: list[Tag] = []
+        self._messages: list[dict] = []
 
     def categorize(self, tabs: list[dict]) -> tuple[dict[str, list[dict]], anthropic.types.Usage]:
-        """
-        Return ({tag_name: [tab, ...]}, token usage).
+        """Return ({tag_name: [tab, ...]}, token usage). Every tab appears exactly once."""
+        self._tabs = tabs
+        self._messages = []
+        response = self._send(self._describe_tabs())
+        return self._tabs_by_tag(), response.usage
 
-        Each returned tab is a copy of the input tab with a 'tag' key added.
-        Every input tab appears exactly once, even if Claude's answer is
-        incomplete or unreadable.
-        """
-        response = self._ask_claude(self._build_user_message(tabs))
-        answer = response.content[0].text
+    def revise(self, request: str) -> tuple[str, dict[str, list[dict]]]:
+        """Change the tags as the user asks. Return (Claude's reply, {tag_name: [tab, ...]})."""
+        response = self._send(self._revision_prompt.format(tags=self._describe_tags(), request=request))
+        return response.parsed_output.reply, self._tabs_by_tag()
 
-        try:
-            tag_entries = self._parse_tag_entries(answer)
-        except json.JSONDecodeError as exc:
-            logger.warning(f"JSON parse failed: {exc}\nRaw response:\n{answer[:500]}")
-            return {UNPARSEABLE_TAG: self._label(tabs, UNPARSEABLE_TAG)}, response.usage
+    # --- Talking to Claude ---
 
-        return self._group_tabs(tabs, tag_entries), response.usage
-
-    # --- Asking Claude ---
-
-    def _ask_claude(self, user_message: str) -> anthropic.types.Message:
-        return self._client.messages.create(
+    def _send(self, text: str) -> anthropic.types.ParsedMessage[Answer]:
+        """Send the next message of the conversation and update the tags with Claude's answer."""
+        question = {"role": "user", "content": text}
+        response = self._client.messages.parse(
             model=self._model,
             max_tokens=MAX_RESPONSE_TOKENS,
-            system=[
-                {
-                    "type": "text",
-                    "text": self._system_prompt,
-                    "cache_control": {"type": "ephemeral"},
-                }
-            ],
-            messages=[{"role": "user", "content": user_message}],
+            system=[{"type": "text", "text": self._system_prompt, "cache_control": {"type": "ephemeral"}}],
+            messages=[*self._messages, question],
+            output_format=Answer,
         )
+        answer = response.parsed_output
+        self._tags = self._clean_up(answer.tags)
 
-    def _build_user_message(self, tabs: list[dict]) -> str:
-        tab_lines = "\n".join(
-            f"{index}. [{self._domain(tab['url'])}] {tab['title']} — {tab['url']}"
-            for index, tab in enumerate(tabs)
-        )
+        # Remember the cleaned-up tags, because those are the ones the user sees.
+        shown = Answer(reply=answer.reply, tags=self._tags)
+        self._messages += [question, {"role": "assistant", "content": shown.model_dump_json()}]
+        return response
 
-        validated_hint = ""
+    def _describe_tabs(self) -> str:
+        lines = [f"Here are {len(self._tabs)} open browser tabs to tag:\n"]
+        for index, tab in enumerate(self._tabs):
+            domain = (urlparse(tab["url"]).hostname or "").removeprefix("www.")
+            lines.append(f"{index}. [{domain}] {tab['title']} — {tab['url']}")
+
         if self._validated_tags:
             names = ", ".join(f'"{name}"' for name in self._validated_tags)
-            validated_hint = (
-                "\n\nIMPORTANT: The following tag names are already validated and stable. "
+            lines.append(
+                "\nIMPORTANT: The following tag names are already validated and stable. "
                 f"If any tabs belong to one of these topics, use the EXACT same name: {names}."
             )
+        return "\n".join(lines)
 
-        return (
-            f"Here are {len(tabs)} open browser tabs to tag:\n\n{tab_lines}"
-            f"{validated_hint}\n\nAssign each tab index to a tag. Return only JSON."
-        )
+    def _describe_tags(self) -> str:
+        return "\n".join(f"{number}. {tag.name} (tabs {tag.tabs})" for number, tag in enumerate(self._tags, start=1))
 
-    @staticmethod
-    def _domain(url: str) -> str:
-        return (urlparse(url).hostname or "").removeprefix("www.")
+    # --- Using Claude's answer ---
 
-    # --- Reading Claude's answer ---
+    def _clean_up(self, tags: list[Tag]) -> list[Tag]:
+        """Make sure every tab is in exactly one tag, and every tag name appears once."""
+        tabs_by_name: dict[str, list[int]] = {}
+        remaining = list(range(len(self._tabs)))
 
-    @staticmethod
-    def _parse_tag_entries(answer: str) -> list[dict]:
-        """Extract the tag list, ignoring any markdown fences or text around the JSON."""
-        json_block = re.search(r"\{.*\}", answer, re.DOTALL)  # from the first { to the last }
-        if json_block:
-            answer = json_block.group()
-        return json.loads(answer).get("tags", [])
-
-    @classmethod
-    def _group_tabs(cls, tabs: list[dict], tag_entries: list[dict]) -> dict[str, list[dict]]:
-        """Turn Claude's tab indices back into tabs, skipping invalid or repeated indices."""
-        groups: dict[str, list[dict]] = {}
-        remaining = dict(enumerate(tabs))
-
-        for entry in tag_entries:
-            tag = entry.get("name", UNASSIGNED_TAG)
-            chosen = [
-                remaining.pop(index)
-                for index in entry.get("tabs", [])
-                if isinstance(index, int) and index in remaining
-            ]
-            if chosen:
-                # Extend rather than assign: Claude may list the same tag twice.
-                groups.setdefault(tag, []).extend(cls._label(chosen, tag))
+        for tag in tags:
+            for index in tag.tabs:
+                if index in remaining:  # skips tabs that don't exist or already have a tag
+                    remaining.remove(index)
+                    tabs_by_name.setdefault(tag.name, []).append(index)
 
         if remaining:
-            leftovers = cls._label(list(remaining.values()), UNASSIGNED_TAG)
-            groups.setdefault(UNASSIGNED_TAG, []).extend(leftovers)
+            tabs_by_name.setdefault(UNASSIGNED_TAG, []).extend(remaining)
+        return [Tag(name=name, tabs=indices) for name, indices in tabs_by_name.items()]
 
-        return groups
-
-    @staticmethod
-    def _label(tabs: list[dict], tag: str) -> list[dict]:
-        return [{**tab, "tag": tag} for tab in tabs]
+    def _tabs_by_tag(self) -> dict[str, list[dict]]:
+        return {tag.name: [{**self._tabs[index], "tag": tag.name} for index in tag.tabs] for tag in self._tags}

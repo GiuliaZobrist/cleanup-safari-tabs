@@ -11,6 +11,7 @@ from safari_tabs.auth import connect_to_claude
 from safari_tabs.categorizer import TabCategorizer
 from safari_tabs.extractor import get_safari_tabs
 from safari_tabs.sanitizer import sanitize_tabs
+from safari_tabs.tag_review import review_tags
 from safari_tabs.vault_writer import get_validated_tag_names, write_vault
 
 logger = logging.getLogger("safari_tabs")  # parent of every module's logger
@@ -57,7 +58,9 @@ def main() -> None:
         logger.info(f"Stable tags (will be preserved): {', '.join(validated_names)}")
 
     logger.info("Categorizing with Claude...")
-    clusters, usage = TabCategorizer(client, validated_tags=validated_names).categorize(tabs)
+    categorizer = TabCategorizer(client, validated_tags=validated_names)
+    clusters, usage = categorizer.categorize(tabs)
+    clusters = review_tags(clusters, categorizer.revise)
 
     tag_summary = ", ".join(
         f"{name} ({len(t)})" for name, t in clusters.items()

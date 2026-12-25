@@ -7,6 +7,7 @@
 - Reads every open tab from Safari via AppleScript — titles, URLs, all windows
 - Also includes iCloud Tabs (tabs open on your other devices) by reading Safari's `CloudTabs.db`; skip with `--no-icloud`
 - Sends them to Claude, which invents tag names from the actual content (no preset categories)
+- Shows you the proposed tags and lets you change them in plain language ("merge 7, 8 and 12 into personal websites")
 - Writes each tab as a note in `~/Documents/safari-tabs-vault/`, organized by date and tag
 - Preserves "stable" tags across sessions — drag a folder into `Stable/` and new tabs for that topic get appended, not buried
 - Redacts sensitive data from URLs before anything leaves your machine
